@@ -23,7 +23,24 @@ Download `UV-Spectrum-Analyzer-0.2.0-setup.exe` from the [Releases](https://gith
 - Creates Start Menu and Desktop shortcuts with the application icon and registers a clean uninstaller.
 - Checks for Microsoft Edge WebView2 Runtime (preinstalled on Windows 11).
 
-> **Note on Windows SmartScreen:** Release binaries are currently unsigned. On first launch Windows may show an "Unknown publisher" SmartScreen prompt. You can verify file integrity against the `SHA256SUMS.txt` attached to each release.
+> **Code signing status:** This project is applying to the [SignPath Foundation](https://signpath.org/) for free Windows code signing. Until approval is complete, current release binaries are unsigned and Windows may show an "Unknown publisher" SmartScreen prompt on first launch. Once approved, both future releases and existing releases (`v1`, `v0.2.0`) will be rebuilt via GitHub Actions and signed with SignPath Foundation certificates. See the [Code signing policy](#code-signing-policy) below and verify file integrity against the `SHA256SUMS.txt` attached to each release.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). *(Application pending approval; releases will be signed automatically via GitHub Actions once activated.)*
+
+### Roles
+
+All project maintainers and signing approvers use multi-factor authentication (MFA) on both GitHub and SignPath:
+
+- **Committers and reviewers:** [@NilotpalBaruah42](https://github.com/NilotpalBaruah42)
+- **Approvers:** [@NilotpalBaruah42](https://github.com/NilotpalBaruah42)
+
+All signed binaries are built exclusively from source on GitHub-hosted runners using [`.github/workflows/release.yml`](.github/workflows/release.yml). Both the application executable (`uv-spectrum-analyzer.exe`) and the Windows setup installer (`UV-Spectrum-Analyzer-*-setup.exe`) are signed and accompanied by updated `SHA256SUMS.txt` hashes.
+
+### Privacy policy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 ## Build From Source (Windows)
 
