@@ -7,7 +7,7 @@ Unicode true
 !include "x64.nsh"
 
 !define APP_NAME "UV Spectrum Analyzer"
-!define APP_VERSION "1.0.0"
+!define APP_VERSION "0.2.0"
 !define APP_EXE "uv-spectrum-analyzer.exe"
 !define APP_PUBLISHER "Nilotpal Baruah"
 !define APP_URL "https://github.com/NilotpalBaruah42/UV-Spectrum-Analyzer"
@@ -23,7 +23,7 @@ ShowInstDetails show
 ShowUnInstDetails show
 
 ; Version metadata (helps Windows Explorer & reduces heuristic flags)
-VIProductVersion "1.0.0.0"
+VIProductVersion "0.2.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "CompanyName" "${APP_PUBLISHER}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${APP_NAME} Setup"

@@ -1393,6 +1393,43 @@
     });
     $("set-save-btn").addEventListener("click", saveSettingsForm);
     $("set-revert-btn").addEventListener("click", loadSettingsIntoForm);
+
+    // Mouse-wheel increment/decrement on all enabled number inputs
+    document.addEventListener("wheel", (e) => {
+      const target = e.target;
+      if (!(target instanceof HTMLInputElement) || target.type !== "number" || target.disabled || target.readOnly) {
+        return;
+      }
+      e.preventDefault();
+      const rawStep = target.getAttribute("step");
+      let step = 1;
+      if (rawStep && rawStep !== "any") {
+        const parsedStep = parseFloat(rawStep);
+        if (Number.isFinite(parsedStep) && parsedStep > 0) step = parsedStep;
+      }
+      const dir = e.deltaY < 0 ? 1 : -1;
+      const mult = e.shiftKey ? 10 : 1;
+      const delta = step * dir * mult;
+
+      const current = target.value === "" ? 0 : parseFloat(target.value);
+      let next = (Number.isFinite(current) ? current : 0) + delta;
+
+      const minAttr = target.getAttribute("min");
+      const maxAttr = target.getAttribute("max");
+      if (minAttr !== null && minAttr !== "") {
+        const minV = parseFloat(minAttr);
+        if (Number.isFinite(minV) && next < minV) next = minV;
+      }
+      if (maxAttr !== null && maxAttr !== "") {
+        const maxV = parseFloat(maxAttr);
+        if (Number.isFinite(maxV) && next > maxV) next = maxV;
+      }
+
+      const decimals = rawStep && rawStep.includes(".") ? rawStep.split(".")[1].length : 0;
+      target.value = decimals > 0 ? next.toFixed(decimals) : String(Math.round(next));
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+    }, { passive: false });
   }
 
   async function wireBackendEvents() {

@@ -1,6 +1,6 @@
 [package]
 name = "uv-spectrum-analyzer"
-version = "1.0.0"
+version = "0.2.0"
 description = "UV Spectrum Analyzer — offline desktop application for 365 nm UV optical measurement"
 authors = ["Nilotpal Baruah"]
 edition = "2021"

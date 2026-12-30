@@ -1,6 +1,6 @@
 {
   "name": "uv-spectrum-analyzer",
-  "version": "1.0.0",
+  "version": "0.2.0",
   "private": true,
   "description": "UV Spectrum Analyzer — offline Rust + Tauri v2 desktop application for 365 nm UV optical measurement",
   "scripts": {

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::storage::atomic_write_text;
 
 pub const APP_NAME: &str = "UV Spectrum Analyzer";
-pub const APP_VERSION: &str = "1.0.0";
+pub const APP_VERSION: &str = "0.2.0";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
