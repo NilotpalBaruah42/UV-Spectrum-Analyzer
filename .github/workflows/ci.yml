@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Test (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Run tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build release binary
+        run: cargo build --release --manifest-path src-tauri/Cargo.toml
+
+      - name: Verify NSIS installer builds
+        shell: pwsh
+        run: |
+          $nsisDir = "${env:ProgramFiles(x86)}\NSIS"
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            if (-not (Test-Path "$nsisDir\makensis.exe")) {
+              choco install nsis -y --no-progress
+            }
+            if (Test-Path "$nsisDir\makensis.exe") {
+              $nsisDir | Out-File -FilePath $env:GITHUB_PATH -Append
+              $env:PATH = "$nsisDir;$env:PATH"
+            }
+          }
+          makensis installer\setup.nsi
+          $setupExe = Get-ChildItem -Path installer\out -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $setupExe) {
+            throw "Expected NSIS setup executable in installer\out"
+          }
+          Write-Host "Built installer: $($setupExe.FullName)"
