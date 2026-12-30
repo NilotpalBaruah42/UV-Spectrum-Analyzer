@@ -1,0 +1,29 @@
+# Archived Python version (excluded from Rust + Tauri repository)
+pythonversion/
+
+# Rust / Cargo build outputs
+src-tauri/target/
+**/target/
+
+# Tauri generated schemas/artifacts
+src-tauri/gen/
+
+# Node / frontend tooling
+node_modules/
+npm-debug.log*
+
+# Local installer build outputs & checksums
+installer/out/
+*.exe
+*.msi
+*.zip
+
+# Local app data / logs / temporary files
+*.log
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.partial.csv
+*.tmp
+.DS_Store
+Thumbs.db

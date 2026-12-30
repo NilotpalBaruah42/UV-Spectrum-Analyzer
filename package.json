@@ -1,0 +1,11 @@
+{
+  "name": "uv-spectrum-analyzer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "UV Spectrum Analyzer — offline Rust + Tauri v2 desktop application for 365 nm UV optical measurement",
+  "scripts": {
+    "build": "cargo build --manifest-path src-tauri/Cargo.toml --release",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "check": "cargo check --manifest-path src-tauri/Cargo.toml"
+  }
+}

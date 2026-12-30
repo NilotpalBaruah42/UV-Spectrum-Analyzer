@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="en" data-mode="light" data-theme="quartz" data-density="comfortable">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>UV Spectrum Analyzer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <div class="app-title">UV Spectrum Analyzer</div>
+          <div class="app-subtitle mono">365 nm fluorometry</div>
+        </div>
+
+        <nav class="nav" aria-label="Main navigation">
+          <button class="nav-btn active" data-page="experiment" type="button">
+            <span class="nav-icon" data-icon="activity"></span><span>Experiment</span>
+          </button>
+          <button class="nav-btn" data-page="analysis" type="button">
+            <span class="nav-icon" data-icon="table"></span><span>Data analysis</span>
+          </button>
+          <button class="nav-btn" data-page="history" type="button">
+            <span class="nav-icon" data-icon="history"></span><span>Past data</span>
+          </button>
+          <button class="nav-btn" data-page="graphs" type="button">
+            <span class="nav-icon" data-icon="chart"></span><span>Graphs</span>
+          </button>
+          <button class="nav-btn" data-page="settings" type="button">
+            <span class="nav-icon" data-icon="settings"></span><span>Settings</span>
+          </button>
+          <button class="nav-btn" data-page="about" type="button">
+            <span class="nav-icon" data-icon="info"></span><span>About</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-bottom">
+        <div class="quick-mode-row">
+          <span class="muted small">Appearance</span>
+          <button id="quick-mode-btn" class="btn btn-sm" type="button">Dark mode</button>
+        </div>
+
+        <section class="conn-box">
+          <div class="conn-header">
+            <span class="conn-title">Arduino Uno</span>
+            <span class="conn-status">
+              <span id="conn-dot" class="dot dot-error"></span>
+              <span id="conn-text">Offline</span>
+            </span>
+          </div>
+          <select id="sidebar-port" class="mono" aria-label="Serial port">
+            <option value="">Auto-detect</option>
+          </select>
+          <div id="sidebar-baud" class="conn-meta mono">
+            <span>9600 baud</span>
+            <span>10-bit ADC</span>
+          </div>
+          <div class="btn-pair">
+            <button id="conn-toggle-btn" class="btn btn-primary btn-sm" type="button">Connect</button>
+            <button id="refresh-ports-btn" class="btn btn-sm" type="button">Refresh</button>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <main class="workspace">
+        <!-- ===================== EXPERIMENT PAGE ===================== -->
+        <section id="page-experiment" class="page active">
+          <header class="page-header">
+            <div class="header-title-row">
+              <h1>Experiment</h1>
+              <span id="exp-header-id" class="mono muted small"></span>
+            </div>
+            <span id="exp-header-hint" class="muted small">Manual acquisition and deterministic statistics</span>
+          </header>
+
+          <!-- Flat calibrated instrument readout strip -->
+          <div class="readout-strip">
+            <div class="readout-cell">
+              <div class="readout-label"><span>Signal ADC</span><span class="mono">A0</span></div>
+              <div id="m-adc" class="readout-value mono">—</div>
+              <div id="m-adc-sub" class="readout-sub mono">counts</div>
+            </div>
+            <div class="readout-cell">
+              <div class="readout-label"><span>Photodiode voltage</span></div>
+              <div id="m-volt" class="readout-value mono">—</div>
+              <div id="m-volt-sub" class="readout-sub mono">Vref 5.000 V</div>
+            </div>
+            <div class="readout-cell">
+              <div class="readout-label"><span>Elapsed time</span><span id="m-remaining" class="mono">00:01:00.0</span></div>
+              <div id="m-elapsed" class="readout-value mono">—</div>
+              <div class="progress-track"><div id="exp-progress-bar" class="progress-fill"></div></div>
+            </div>
+            <div class="readout-cell">
+              <div class="readout-label">
+                <span>Run status</span>
+                <span id="m-state" class="status-pill muted">Idle</span>
+              </div>
+              <div id="m-samples" class="readout-value mono">0</div>
+              <div id="m-rate" class="readout-sub mono">1 Hz · samples collected</div>
+            </div>
+          </div>
+
+          <div class="split-row flex-1">
+            <!-- Left run parameters column -->
+            <div class="panel cfg-panel">
+              <div class="panel-body cfg-body">
+                <div class="section-head">Run parameters</div>
+
+                <div class="field">
+                  <label class="field-label" for="exp-analyte">Analyte</label>
+                  <div class="input-row">
+                    <input id="exp-analyte" list="analyte-datalist" placeholder="Select or type analyte" autocomplete="off" />
+                    <datalist id="analyte-datalist"></datalist>
+                    <button id="exp-add-analyte-btn" class="btn btn-icon-sq" type="button" title="Save analyte to list">+</button>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="exp-volume">Volume</label>
+                  <div class="vol-row">
+                    <input id="exp-volume" class="mono text-right" type="number" min="0.001" max="10000" step="0.001" value="0.500" />
+                    <select id="exp-volume-unit" class="mono" aria-label="Volume unit">
+                      <option value="1">mL</option>
+                      <option value="1000">L</option>
+                      <option value="0.001">µL</option>
+                      <option value="0.000001">nL</option>
+                      <option value="0.000000001">pL</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label class="field-label">Duration</label>
+                  <div class="dur-row">
+                    <div class="dur-cell">
+                      <input id="exp-hours" class="mono text-right" type="number" min="0" max="99" step="1" value="0" />
+                      <span class="sub-unit">hours</span>
+                    </div>
+                    <div class="dur-cell">
+                      <input id="exp-minutes" class="mono text-right" type="number" min="0" max="59" step="1" value="1" />
+                      <span class="sub-unit">minutes</span>
+                    </div>
+                    <div class="dur-cell">
+                      <input id="exp-seconds" class="mono text-right" type="number" min="0" max="59" step="1" value="0" />
+                      <span class="sub-unit">seconds</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <div class="label-split">
+                    <label class="field-label" for="exp-rate">Sampling rate (Hz)</label>
+                    <span id="exp-rate-info" class="mono muted small">61 pts</span>
+                  </div>
+                  <input id="exp-rate" class="mono" type="number" min="0.05" max="100" step="0.05" value="1.00" />
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="exp-id">Experiment ID</label>
+                  <div class="input-row">
+                    <input id="exp-id" class="mono" readonly />
+                    <button id="exp-new-id-btn" class="btn btn-sm" type="button">New</button>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label class="field-label" for="exp-notes">Notes</label>
+                  <textarea id="exp-notes" rows="3" placeholder="Quartz cuvette, ambient conditions"></textarea>
+                </div>
+
+                <div class="cfg-actions">
+                  <button id="exp-start-btn" class="btn btn-primary btn-block" type="button">Start recording</button>
+                  <div class="btn-pair">
+                    <button id="exp-pause-btn" class="btn" type="button" disabled>Pause</button>
+                    <button id="exp-resume-btn" class="btn" type="button" disabled>Resume</button>
+                  </div>
+                  <div class="btn-pair">
+                    <button id="exp-stop-btn" class="btn btn-danger" type="button" disabled>Stop run</button>
+                    <button id="exp-clear-btn" class="btn" type="button">Clear session</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right optical signal plot + summary/log -->
+            <div class="exp-right">
+              <div class="panel flex-grow-3 plot-card">
+                <div class="plot-toolbar">
+                  <div class="plot-title-group">
+                    <span class="section-title">ADC signal vs time</span>
+                    <span id="live-plot-mode" class="mono muted small">Live preview</span>
+                  </div>
+                  <div class="axis-controls">
+                    <label class="chk"><input id="live-auto-x" type="checkbox" checked /> Auto X</label>
+                    <div class="axis-box mono">
+                      <span>X</span>
+                      <input id="live-x-min" type="number" step="0.1" aria-label="X min" />
+                      <span>–</span>
+                      <input id="live-x-max" type="number" step="0.1" aria-label="X max" />
+                    </div>
+                    <label class="chk"><input id="live-auto-y" type="checkbox" checked /> Auto Y</label>
+                    <div class="axis-box mono">
+                      <span>Y</span>
+                      <input id="live-y-min" type="number" step="0.1" aria-label="Y min" />
+                      <span>–</span>
+                      <input id="live-y-max" type="number" step="0.1" aria-label="Y max" />
+                    </div>
+                  </div>
+                </div>
+                <div class="canvas-wrap">
+                  <canvas id="live-canvas"></canvas>
+                </div>
+                <div id="live-plot-note" class="plot-foot mono muted small">
+                  Scroll to zoom · Drag to pan · Double-click to reset
+                </div>
+              </div>
+
+              <div class="panel flex-grow-2 overflow-hidden">
+                <div class="tab-bar" data-tab-group="exp-tabs">
+                  <div class="tab-list">
+                    <button class="tab-btn active" data-tab="exp-summary-tab" type="button">Run summary</button>
+                    <button class="tab-btn" data-tab="exp-log-tab" type="button">Event log</button>
+                  </div>
+                  <span class="tab-meta muted small">Raw readings stored unchanged</span>
+                </div>
+                <div id="exp-summary-tab" class="tab-pane active col-fill">
+                  <div class="table-scroll">
+                    <table id="exp-summary-table" class="data-table">
+                      <thead><tr><th>Parameter</th><th class="num">Value</th><th>Unit</th></tr></thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                  <div id="exp-summary-note" class="muted small pad-top">
+                    Statistics are calculated automatically when an experiment ends
+                  </div>
+                </div>
+                <div id="exp-log-tab" class="tab-pane col-fill">
+                  <div id="exp-log" class="event-log" aria-live="polite"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== DATA ANALYSIS PAGE ===================== -->
+        <section id="page-analysis" class="page">
+          <header class="page-header">
+            <h1>Data analysis</h1>
+            <button id="an-export-btn" class="btn" type="button">Export analysis CSVs</button>
+          </header>
+
+          <div class="split-row flex-1">
+            <div class="left-col">
+              <div class="panel flex-1">
+                <div class="panel-body col-fill gap-8">
+                  <div class="section-head">Checked datasets</div>
+                  <div id="an-dataset-list" class="check-list"></div>
+                  <div class="btn-pair">
+                    <button id="an-load-csv-btn" class="btn btn-primary btn-sm" type="button">Load CSV</button>
+                    <button id="an-from-db-btn" class="btn btn-sm" type="button">From past data</button>
+                  </div>
+                  <div class="btn-pair">
+                    <button id="an-remove-btn" class="btn btn-sm" type="button">Remove checked</button>
+                    <button id="an-clear-btn" class="btn btn-sm" type="button">Clear all</button>
+                  </div>
+                  <div class="muted small">Original files are read-only and never modified</div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-body stack-8">
+                  <label class="chk font-medium"><input id="an-use-filter" type="checkbox" /> Apply view filter</label>
+                  <div class="grid-2">
+                    <div class="field"><label class="field-label" for="an-tmin">Time min (s)</label><input id="an-tmin" class="mono" type="number" step="0.1" value="0" /></div>
+                    <div class="field"><label class="field-label" for="an-tmax">Time max (s)</label><input id="an-tmax" class="mono" type="number" step="0.1" value="0" /></div>
+                    <div class="field"><label class="field-label" for="an-amin">ADC min</label><input id="an-amin" class="mono" type="number" step="1" value="0" /></div>
+                    <div class="field"><label class="field-label" for="an-amax">ADC max</label><input id="an-amax" class="mono" type="number" step="1" value="0" /></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel flex-1 overflow-hidden">
+              <div class="tab-bar" data-tab-group="an-tabs">
+                <div class="tab-list">
+                  <button class="tab-btn active" data-tab="an-stats-tab" type="button">Statistical comparison</button>
+                  <button class="tab-btn" data-tab="an-analyte-tab" type="button">Analyte-wise</button>
+                  <button class="tab-btn" data-tab="an-volume-tab" type="button">Volume-wise</button>
+                  <button class="tab-btn" data-tab="an-graph-tab" type="button">Time response</button>
+                </div>
+              </div>
+
+              <div id="an-stats-tab" class="tab-pane active col-fill no-pad">
+                <div class="table-scroll borderless">
+                  <table id="an-stats-table" class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Dataset</th><th>Analyte</th><th class="num">Volume (mL)</th><th class="num">Samples</th>
+                        <th class="num">Avg ADC</th><th class="num">Std ADC</th><th class="num">Min</th><th class="num">Max</th>
+                        <th class="num">Baseline</th><th class="num">Final</th><th class="num">ΔADC</th><th class="num">Response (%)</th><th class="num">Duration (s)</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div id="an-analyte-tab" class="tab-pane col-fill no-pad">
+                <div class="table-scroll borderless">
+                  <table id="an-analyte-table" class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Analyte</th><th class="num">Experiments</th><th class="num">Mean avg ADC</th>
+                        <th class="num">Std avg ADC</th><th class="num">Mean response (%)</th><th class="num">Std response (%)</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div id="an-volume-tab" class="tab-pane col-fill no-pad">
+                <div class="table-scroll borderless">
+                  <table id="an-volume-table" class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Volume (mL)</th><th class="num">Experiments</th><th class="num">Mean avg ADC</th>
+                        <th class="num">Std avg ADC</th><th class="num">Mean response (%)</th><th class="num">Std response (%)</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div id="an-graph-tab" class="tab-pane col-fill gap-8">
+                <div class="input-row">
+                  <label class="field-label" for="an-graph-kind">Graph</label>
+                  <select id="an-graph-kind" class="flex-1"></select>
+                </div>
+                <div class="canvas-wrap">
+                  <canvas id="an-canvas"></canvas>
+                </div>
+                <div id="an-graph-detail" class="mono muted small">Click on a curve to inspect a measurement</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== PAST DATA PAGE ===================== -->
+        <section id="page-history" class="page">
+          <header class="page-header">
+            <h1>Past data</h1>
+            <button id="hist-open-btn" class="btn" type="button">Open CSV</button>
+          </header>
+
+          <div class="panel filter-panel">
+            <div class="filter-row">
+              <input id="hist-search" class="flex-1" placeholder="Search analyte, ID, or notes" />
+              <select id="hist-sort" aria-label="Sort order">
+                <option value="date_desc">Date (newest first)</option>
+                <option value="date_asc">Date (oldest first)</option>
+                <option value="avg_adc_desc">Average ADC (high)</option>
+                <option value="avg_adc_asc">Average ADC (low)</option>
+                <option value="analyte">Analyte (A–Z)</option>
+              </select>
+              <label class="chk"><input id="hist-show-arch" type="checkbox" /> Archived</label>
+              <button id="hist-refresh-btn" class="btn btn-sm" type="button">Refresh</button>
+            </div>
+            <div class="filter-row">
+              <label class="chk"><input id="hist-use-from" type="checkbox" /> From</label>
+              <input id="hist-date-from" class="mono" type="date" />
+              <label class="chk"><input id="hist-use-to" type="checkbox" /> To</label>
+              <input id="hist-date-to" class="mono" type="date" />
+              <input id="hist-vol-min" class="mono vol-filter" type="number" min="0" step="0.001" placeholder="Min mL" />
+              <input id="hist-vol-max" class="mono vol-filter" type="number" min="0" step="0.001" placeholder="Max mL" />
+            </div>
+          </div>
+
+          <div class="panel flex-grow-3 overflow-hidden">
+            <div class="table-scroll borderless">
+              <table id="hist-table" class="data-table selectable">
+                <thead>
+                  <tr>
+                    <th>Experiment ID</th><th>Date</th><th>Time</th><th>Analyte</th>
+                    <th class="num">Volume (mL)</th><th class="num">Duration (s)</th><th class="num">Samples</th>
+                    <th class="num">Avg ADC</th><th class="num">Response (%)</th><th>Status</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="table-footer">
+              <div class="action-bar">
+                <button id="hist-compare-btn" class="btn btn-primary btn-sm" type="button" disabled>Compare in graphs</button>
+                <button id="hist-analyse-btn" class="btn btn-sm" type="button" disabled>Send to analysis</button>
+                <button id="hist-pdf-btn" class="btn btn-sm" type="button" disabled>PDF report</button>
+                <button id="hist-recalc-btn" class="btn btn-sm" type="button" disabled>Recalculate</button>
+                <button id="hist-export-btn" class="btn btn-sm" type="button" disabled>Export summary</button>
+                <button id="hist-archive-btn" class="btn btn-sm" type="button" disabled>Archive</button>
+                <button id="hist-delete-btn" class="btn btn-danger btn-sm" type="button" disabled>Delete</button>
+              </div>
+              <span id="hist-count" class="mono muted small">0 experiments</span>
+            </div>
+          </div>
+
+          <div class="panel flex-grow-2 overflow-hidden">
+            <div id="hist-detail" class="panel-body scroll-y detail-pane flex-1">
+              <p class="muted">Select an experiment to inspect its metadata and statistics. History works without the Arduino connected.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== GRAPHS PAGE ===================== -->
+        <section id="page-graphs" class="page">
+          <header class="page-header">
+            <h1>Graphs</h1>
+            <div class="inline-actions">
+              <button id="gr-fullscreen-btn" class="btn btn-sm" type="button">Fullscreen</button>
+              <button id="gr-export-png-btn" class="btn btn-primary btn-sm" type="button">Export PNG</button>
+              <button id="gr-export-pdf-btn" class="btn btn-sm" type="button">Export PDF</button>
+            </div>
+          </header>
+
+          <div class="split-row flex-1">
+            <div class="left-col">
+              <div class="panel flex-1">
+                <div class="panel-body col-fill gap-8">
+                  <div class="section-head">Experiments</div>
+                  <div id="gr-dataset-list" class="check-list"></div>
+                  <div class="btn-triple">
+                    <button id="gr-add-csv-btn" class="btn btn-sm" type="button">Add CSV</button>
+                    <button id="gr-reload-btn" class="btn btn-sm" type="button">Reload</button>
+                    <button id="gr-clear-btn" class="btn btn-sm" type="button">Clear</button>
+                  </div>
+                  <div class="muted small">Check multiple runs to overlay. Double-click a row to toggle.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="right-col">
+              <div class="panel flex-1 plot-card">
+                <div class="canvas-wrap">
+                  <canvas id="gr-canvas"></canvas>
+                </div>
+                <div id="gr-detail" class="plot-foot mono muted small">
+                  Click on a curve to inspect a measurement · Scroll to zoom · Drag to pan · Double-click to reset
+                </div>
+              </div>
+
+              <div class="panel fig-panel">
+                <div class="fig-grid">
+                  <div class="field span-2">
+                    <label class="field-label" for="gr-kind">Graph type</label>
+                    <select id="gr-kind"></select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="gr-title">Title</label>
+                    <input id="gr-title" placeholder="Automatic" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="gr-window">MA window</label>
+                    <input id="gr-window" class="mono" type="number" min="1" max="5000" value="5" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="gr-xlabel">X label</label>
+                    <input id="gr-xlabel" placeholder="Automatic" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="gr-ylabel">Y label</label>
+                    <input id="gr-ylabel" placeholder="Automatic" />
+                  </div>
+                  <div class="fig-checks">
+                    <label class="chk"><input id="gr-grid" type="checkbox" checked /> Grid</label>
+                    <label class="chk"><input id="gr-legend" type="checkbox" checked /> Legend</label>
+                  </div>
+                  <div class="fig-color">
+                    <span id="gr-color-label" class="muted small color-caption">Series color</span>
+                    <input id="gr-color-input" type="color" value="#1e7487" aria-label="Dataset color" />
+                    <button id="gr-color-reset-btn" class="btn btn-sm" type="button">Reset</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== SETTINGS PAGE ===================== -->
+        <section id="page-settings" class="page">
+          <header class="page-header">
+            <h1>Settings</h1>
+            <div class="inline-actions">
+              <span id="set-msg" class="small"></span>
+              <button id="set-revert-btn" class="btn" type="button">Revert</button>
+              <button id="set-save-btn" class="btn btn-primary" type="button">Save settings</button>
+            </div>
+          </header>
+
+          <div class="settings-scroll">
+            <!-- Appearance (3 minimal controls: Mode, Lab Theme, Density) -->
+            <div class="panel span-full">
+              <div class="panel-body stack-12">
+                <div class="section-head-row">
+                  <span class="section-title">Appearance</span>
+                  <span class="muted small">Saved locally on this device</span>
+                </div>
+                <div class="appearance-grid">
+                  <span class="field-label">Color mode</span>
+                  <div class="seg">
+                    <button type="button" class="seg-btn active" data-set-mode="light">Light mode</button>
+                    <button type="button" class="seg-btn" data-set-mode="dark">Dark mode</button>
+                  </div>
+
+                  <span class="field-label">Laboratory theme</span>
+                  <div class="theme-grid">
+                    <button type="button" class="theme-card active" data-theme-card="quartz">
+                      <span class="theme-mini"><span class="tm-side tm-quartz-side"></span><span class="tm-main tm-quartz-main"><span class="tm-bar tm-quartz-accent"></span></span></span>
+                      <span class="theme-name">Quartz</span>
+                      <span class="theme-desc muted">Glass and optical cyan</span>
+                    </button>
+                    <button type="button" class="theme-card" data-theme-card="titration">
+                      <span class="theme-mini"><span class="tm-side tm-titration-side"></span><span class="tm-main tm-titration-main"><span class="tm-bar tm-titration-accent"></span></span></span>
+                      <span class="theme-name">Titration</span>
+                      <span class="theme-desc muted">Paper and sapphire blue</span>
+                    </button>
+                    <button type="button" class="theme-card" data-theme-card="benchtop">
+                      <span class="theme-mini"><span class="tm-side tm-benchtop-side"></span><span class="tm-main tm-benchtop-main"><span class="tm-bar tm-benchtop-accent"></span></span></span>
+                      <span class="theme-name">Benchtop</span>
+                      <span class="theme-desc muted">Stoneware and amber</span>
+                    </button>
+                    <button type="button" class="theme-card" data-theme-card="cleanroom">
+                      <span class="theme-mini"><span class="tm-side tm-cleanroom-side"></span><span class="tm-main tm-cleanroom-main"><span class="tm-bar tm-cleanroom-accent"></span></span></span>
+                      <span class="theme-name">Cleanroom</span>
+                      <span class="theme-desc muted">Steel and emerald</span>
+                    </button>
+                  </div>
+
+                  <span class="field-label">Layout density</span>
+                  <div class="seg">
+                    <button type="button" class="seg-btn active" data-set-density="comfortable">Comfortable</button>
+                    <button type="button" class="seg-btn" data-set-density="compact">Compact</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-grid">
+              <div class="panel">
+                <div class="panel-body stack-10">
+                  <div class="section-head">Hardware (Arduino)</div>
+                  <div class="field">
+                    <label class="field-label" for="set-port">COM port</label>
+                    <div class="input-row">
+                      <input id="set-port" class="mono" list="set-port-list" placeholder="Auto-detect" />
+                      <datalist id="set-port-list"></datalist>
+                      <button id="set-refresh-ports-btn" class="btn btn-sm" type="button">Refresh</button>
+                    </div>
+                  </div>
+                  <div class="grid-2">
+                    <div class="field">
+                      <label class="field-label" for="set-baud">Baud rate</label>
+                      <select id="set-baud" class="mono">
+                        <option value="9600">9600</option><option value="19200">19200</option>
+                        <option value="38400">38400</option><option value="57600">57600</option>
+                        <option value="115200">115200</option><option value="230400">230400</option>
+                        <option value="250000">250000</option><option value="500000">500000</option>
+                        <option value="1000000">1000000</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="set-timeout">No-data warning (s)</label>
+                      <input id="set-timeout" class="mono" type="number" min="0.5" max="60" step="0.5" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="set-vref">ADC reference (V)</label>
+                      <input id="set-vref" class="mono" type="number" min="1" max="5.5" step="0.001" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="set-adc-max">ADC max count</label>
+                      <input id="set-adc-max" class="mono" type="number" min="255" max="65535" step="1" />
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="set-init-cmd">Start command</label>
+                    <input id="set-init-cmd" class="mono" placeholder="Optional command sent after connect" />
+                  </div>
+                  <label class="chk"><input id="set-auto-connect" type="checkbox" /> Auto-connect when Arduino is detected</label>
+                  <button id="set-test-btn" class="btn btn-block" type="button">Test Arduino connection</button>
+                  <div id="set-test-out" class="muted small"></div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-body stack-10">
+                  <div class="section-head">Experiment &amp; graphs</div>
+                  <div class="grid-2">
+                    <div class="field">
+                      <label class="field-label" for="set-rate">Default sampling (Hz)</label>
+                      <input id="set-rate" class="mono" type="number" min="0.05" max="100" step="0.05" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="set-baseline">Baseline window (s)</label>
+                      <input id="set-baseline" class="mono" type="number" min="0" max="3600" step="0.5" />
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label class="field-label">Default duration</label>
+                    <div class="dur-row">
+                      <div class="dur-cell"><input id="set-hours" class="mono text-right" type="number" min="0" max="99" /><span class="sub-unit">hours</span></div>
+                      <div class="dur-cell"><input id="set-minutes" class="mono text-right" type="number" min="0" max="59" /><span class="sub-unit">minutes</span></div>
+                      <div class="dur-cell"><input id="set-seconds" class="mono text-right" type="number" min="0" max="59" /><span class="sub-unit">seconds</span></div>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="set-graph-kind">Default graph type</label>
+                    <select id="set-graph-kind"></select>
+                  </div>
+                  <div class="grid-2">
+                    <div class="field">
+                      <label class="field-label" for="set-ma">MA window (samples)</label>
+                      <input id="set-ma" class="mono" type="number" min="1" max="5000" step="1" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="set-dpi">Export DPI</label>
+                      <input id="set-dpi" class="mono" type="number" min="72" max="1200" step="1" />
+                    </div>
+                  </div>
+                  <div class="inline-actions">
+                    <label class="chk"><input id="set-grid" type="checkbox" /> Grid</label>
+                    <label class="chk"><input id="set-legend" type="checkbox" /> Legend</label>
+                    <label class="chk"><input id="set-light" type="checkbox" /> Light export background</label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel span-full">
+                <div class="panel-body stack-10">
+                  <div class="section-head-row">
+                    <span class="section-title">Local storage</span>
+                    <button id="set-backup-btn" class="btn btn-sm" type="button">Back up database</button>
+                  </div>
+                  <div class="grid-2">
+                    <div class="field">
+                      <label class="field-label" for="set-root">Storage directory</label>
+                      <div class="input-row"><input id="set-root" class="mono" /><button class="btn btn-sm browse-btn" data-target="set-root" data-mode="dir" type="button">Browse</button></div>
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="set-db">SQLite database file</label>
+                      <div class="input-row"><input id="set-db" class="mono" /><button class="btn btn-sm browse-btn" data-target="set-db" data-mode="save-db" type="button">Browse</button></div>
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="set-csv">CSV experiments folder</label>
+                      <div class="input-row"><input id="set-csv" class="mono" /><button class="btn btn-sm browse-btn" data-target="set-csv" data-mode="dir" type="button">Browse</button></div>
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="set-reports">Reports folder</label>
+                      <div class="input-row"><input id="set-reports" class="mono" /><button class="btn btn-sm browse-btn" data-target="set-reports" data-mode="dir" type="button">Browse</button></div>
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="set-backup">Backups folder</label>
+                      <div class="input-row"><input id="set-backup" class="mono" /><button class="btn btn-sm browse-btn" data-target="set-backup" data-mode="dir" type="button">Browse</button></div>
+                    </div>
+                  </div>
+                  <div class="muted small">Changes to the storage directory or database path take effect after restarting. Existing files are not moved.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== ABOUT PAGE ===================== -->
+        <section id="page-about" class="page">
+          <div class="panel about-panel scroll-y">
+            <div class="panel-body about-body">
+              <h1 id="about-title">UV Spectrum Analyzer</h1>
+              <p id="about-version" class="muted">Version 1.0.0 — Offline Rust + Tauri v2 desktop optical measurement software</p>
+
+              <h3>Measurement chain</h3>
+              <p>365 nm UV LED (SMD3535, constant-current driver, PWM on D9) → sample cuvette (EBCN MOF + analyte) → 2DU3 photodiode (zero bias) → OPA381 transimpedance amplifier (1 MΩ / 10 pF) → Arduino Uno ADC (A0) → this application via USB serial.</p>
+
+              <h3>Serial protocol</h3>
+              <p>One measurement per text line. Accepted: <code>612</code>, <code>612,2.99</code>, <code>612 2.99</code>, <code>ADC: 612, Voltage: 2.99</code>, <code>A0=612 V=2.99</code> (labels: <span id="about-keys"></span>). A lone number with a decimal point is treated as voltage. When voltage is omitted it is calculated as ADC / ADC<sub>max</sub> × V<sub>ref</sub>.</p>
+
+              <h3>Scientific definitions</h3>
+              <ul>
+                <li>Baseline ADC: mean of the first N seconds (Settings → Experiment).</li>
+                <li>ΔADC = final ADC − baseline ADC; Response (%) = ΔADC / baseline × 100.</li>
+                <li>Standard deviation and variance are sample statistics (n−1).</li>
+                <li>Raw readings are stored unchanged; every analysis works on copies.</li>
+              </ul>
+
+              <h3>Offline &amp; storage guarantees</h3>
+              <p>Embedded SQLite storage, zero CDNs, CSP locked to <code>default-src 'self'</code>, no HTTP or updater plugins, and all default paths resolved via Tauri <code>app.path()</code>.</p>
+
+              <h3>Resolved local paths</h3>
+              <table class="data-table compact-table">
+                <tbody id="about-paths-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="statusbar">
+        <div class="status-left">
+          <span id="status-dot" class="dot dot-ok"></span>
+          <span id="status-text" class="status-text">Ready — manual acquisition and deterministic statistics mode</span>
+        </div>
+        <span id="status-theme-readout" class="mono muted small">Light · Quartz · SQLite WAL</span>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ===================== MODALS ===================== -->
+  <div id="modal-backdrop" class="modal-backdrop" hidden>
+    <div id="modal-dialog" class="modal" role="dialog" aria-modal="true">
+      <div id="modal-title" class="modal-title">Dialog</div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <div id="fullscreen-backdrop" class="fullscreen-backdrop" hidden>
+    <div class="fullscreen-card">
+      <div class="plot-toolbar">
+        <span id="fs-title" class="section-title">UV Spectrum Analyzer — Fullscreen Graph</span>
+        <button id="fs-close-btn" class="btn btn-sm" type="button">Close fullscreen</button>
+      </div>
+      <div class="canvas-wrap flex-1">
+        <canvas id="fs-canvas"></canvas>
+      </div>
+      <div id="fs-detail" class="mono muted small">Click on a curve to inspect a measurement</div>
+    </div>
+  </div>
+
+  <script src="icons.js"></script>
+  <script src="charts.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
