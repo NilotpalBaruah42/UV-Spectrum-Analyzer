@@ -144,7 +144,11 @@ jobs:
         id: nsis
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force -Path installer\out | Out-Null
           makensis installer\setup.nsi
+          if ($LASTEXITCODE -ne 0) {
+            throw "makensis failed with exit code $LASTEXITCODE"
+          }
           $setupExe = Get-ChildItem -Path installer\out -Filter "*-setup.exe" | Select-Object -First 1
           if (-not $setupExe) {
             throw "Expected NSIS setup executable in installer\out"
