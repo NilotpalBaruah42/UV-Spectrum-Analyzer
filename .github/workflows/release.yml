@@ -1,0 +1,252 @@
+name: Release & Code Signing
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Git tag to build and sign (e.g. v0.2.0 or v1). Leave empty to test-build the current branch."
+        required: false
+        type: string
+      publish_release:
+        description: "Upload built installer and SHA256SUMS.txt to the matching GitHub Release (replaces existing assets)."
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-sign-release:
+    name: Build, Sign & Release (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Resolve target ref and tag
+        id: meta
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          PUBLISH_INPUT: ${{ inputs.publish_release }}
+        run: |
+          if ($env:EVENT_NAME -eq 'push') {
+            $checkoutRef = $env:REF_NAME
+            $releaseTag = $env:REF_NAME
+            $shouldPublish = 'true'
+          } else {
+            $checkoutRef = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { $env:REF_NAME }
+            $releaseTag = $env:INPUT_TAG
+            $shouldPublish = if ($env:PUBLISH_INPUT -eq 'true') { 'true' } else { 'false' }
+            if ($shouldPublish -eq 'true' -and [string]::IsNullOrWhiteSpace($releaseTag)) {
+              throw "publish_release=true requires specifying a tag input (e.g. v0.2.0 or v1)."
+            }
+          }
+          "checkout_ref=$checkoutRef" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "release_tag=$releaseTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "should_publish=$shouldPublish" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Target ref: $checkoutRef | Release tag: $releaseTag | Publish: $shouldPublish"
+
+      - name: Checkout target ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.meta.outputs.checkout_ref }}
+          persist-credentials: false
+
+      - name: Check SignPath configuration
+        id: signpath
+        shell: pwsh
+        env:
+          HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+          ORG_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          $enabled = ($env:HAS_TOKEN -eq 'true') -and [bool]$env:ORG_ID -and [bool]$env:PROJECT_SLUG -and [bool]$env:POLICY_SLUG
+          "enabled=$enabled" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          if ($enabled) {
+            Write-Host "SignPath signing is ENABLED."
+          } else {
+            Write-Host "SignPath secrets/variables not yet configured; building unsigned artifacts."
+          }
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Ensure NSIS is installed
+        shell: pwsh
+        run: |
+          $nsisDir = "${env:ProgramFiles(x86)}\NSIS"
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            if (-not (Test-Path "$nsisDir\makensis.exe")) {
+              choco install nsis -y --no-progress
+            }
+            if (Test-Path "$nsisDir\makensis.exe") {
+              $nsisDir | Out-File -FilePath $env:GITHUB_PATH -Append
+            }
+          }
+
+      - name: Run tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build release binary
+        run: cargo build --release --manifest-path src-tauri/Cargo.toml
+
+      - name: Upload unsigned application executable
+        if: steps.signpath.outputs.enabled == 'True'
+        id: upload-unsigned-exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: uv-spectrum-analyzer-exe-unsigned
+          path: src-tauri/target/release/uv-spectrum-analyzer.exe
+          if-no-files-found: error
+
+      - name: Sign application executable with SignPath
+        if: steps.signpath.outputs.enabled == 'True'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_EXE_ARTIFACT_CONFIG_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-exe.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-exe
+
+      - name: Replace binary with signed executable and verify signature
+        if: steps.signpath.outputs.enabled == 'True'
+        shell: pwsh
+        run: |
+          $signedExe = Get-ChildItem -Path signed-exe -Recurse -Filter "uv-spectrum-analyzer.exe" | Select-Object -First 1
+          if (-not $signedExe) {
+            throw "Signed uv-spectrum-analyzer.exe not found in signed-exe/"
+          }
+          $sig = Get-AuthenticodeSignature -FilePath $signedExe.FullName
+          Write-Host "App exe signature status: $($sig.Status) | Subject: $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') {
+            throw "Expected valid Authenticode signature on uv-spectrum-analyzer.exe, got $($sig.Status)"
+          }
+          Copy-Item -Path $signedExe.FullName -Destination "src-tauri/target/release/uv-spectrum-analyzer.exe" -Force
+
+      - name: Build NSIS setup installer
+        id: nsis
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path installer\out | Out-Null
+          makensis installer\setup.nsi
+          if ($LASTEXITCODE -ne 0) {
+            throw "makensis failed with exit code $LASTEXITCODE"
+          }
+          $setupExe = Get-ChildItem -Path installer\out -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $setupExe) {
+            throw "Expected NSIS setup executable in installer\out"
+          }
+          "path=$($setupExe.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "name=$($setupExe.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Built installer: $($setupExe.Name)"
+
+      - name: Upload unsigned installer
+        if: steps.signpath.outputs.enabled == 'True'
+        id: upload-unsigned-installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: uv-spectrum-analyzer-installer-unsigned
+          path: ${{ steps.nsis.outputs.path }}
+          if-no-files-found: error
+
+      - name: Sign installer with SignPath
+        if: steps.signpath.outputs.enabled == 'True'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_CONFIG_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+
+      - name: Stage release assets and verify signatures
+        shell: pwsh
+        env:
+          SIGNPATH_ENABLED: ${{ steps.signpath.outputs.enabled }}
+          SETUP_PATH: ${{ steps.nsis.outputs.path }}
+          SETUP_NAME: ${{ steps.nsis.outputs.name }}
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          if ($env:SIGNPATH_ENABLED -eq 'True') {
+            $signedSetup = Get-ChildItem -Path signed-installer -Recurse -Filter $env:SETUP_NAME | Select-Object -First 1
+            if (-not $signedSetup) {
+              throw "Signed installer $env:SETUP_NAME not found in signed-installer/"
+            }
+            $sig = Get-AuthenticodeSignature -FilePath $signedSetup.FullName
+            Write-Host "Installer signature status: $($sig.Status) | Subject: $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') {
+              throw "Expected valid Authenticode signature on $env:SETUP_NAME, got $($sig.Status)"
+            }
+            $finalSetup = $signedSetup.FullName
+          } else {
+            $finalSetup = $env:SETUP_PATH
+          }
+
+          $destSetup = Join-Path "release-assets" $env:SETUP_NAME
+          Copy-Item -Path $finalSetup -Destination $destSetup -Force
+
+          $setupHash = (Get-FileHash -Path $destSetup -Algorithm SHA256).Hash.ToLower()
+          $exeHash = (Get-FileHash -Path "src-tauri/target/release/uv-spectrum-analyzer.exe" -Algorithm SHA256).Hash.ToLower()
+          $sums = "$setupHash  $($env:SETUP_NAME)`n$exeHash  uv-spectrum-analyzer.exe`n"
+          [System.IO.File]::WriteAllText((Join-Path (Resolve-Path "release-assets").Path "SHA256SUMS.txt"), $sums, (New-Object System.Text.UTF8Encoding($false)))
+          Get-Content release-assets/SHA256SUMS.txt
+
+      - name: Upload staged release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-assets-${{ steps.meta.outputs.checkout_ref }}
+          path: release-assets/*
+          if-no-files-found: error
+
+      - name: Publish or update GitHub Release
+        if: steps.meta.outputs.should_publish == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          SIGNPATH_ENABLED: ${{ steps.signpath.outputs.enabled }}
+          REPO: ${{ github.repository }}
+        run: |
+          $exists = $false
+          gh release view $env:RELEASE_TAG -R $env:REPO *> $null
+          if ($LASTEXITCODE -eq 0) {
+            $exists = $true
+          }
+
+          $files = Get-ChildItem -Path release-assets -File | ForEach-Object { $_.FullName }
+          if (-not $files) {
+            throw "No staged files found in release-assets/"
+          }
+
+          if ($exists) {
+            Write-Host "Updating existing release $env:RELEASE_TAG with rebuilt assets..."
+            gh release upload $env:RELEASE_TAG @files -R $env:REPO --clobber
+          } else {
+            Write-Host "Creating new release $env:RELEASE_TAG..."
+            $notes = if ($env:SIGNPATH_ENABLED -eq 'True') {
+              "Signed via SignPath.io (certificate by SignPath Foundation). See the repository Code signing policy in README.md."
+            } else {
+              "Automated GitHub Actions release build (unsigned pending SignPath Foundation approval)."
+            }
+            gh release create $env:RELEASE_TAG @files -R $env:REPO --title "UV Spectrum Analyzer $env:RELEASE_TAG" --notes $notes --generate-notes
+          }
